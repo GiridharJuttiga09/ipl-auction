@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IPL Online Auction</title>
+
+<!-- Firebase CDN (COMPAT) -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<style>
+body{
+  margin:0;
+  font-family:Arial;
+  background:linear-gradient(to right,#0f2027,#203a43,#2c5364);
+  color:white;
+}
+
+header{
+  background:gold;
+  color:black;
+  padding:15px;
+  text-align:center;
+  font-size:26px;
+  font-weight:bold;
+}
+
+.container{
+  max-width:1000px;
+  margin:auto;
+  padding:20px;
+}
+
+.card{
+  background:rgba(255,255,255,0.1);
+  padding:20px;
+  border-radius:15px;
+  margin-bottom:20px;
+  text-align:center;
+}
+
+input,select,button{
+  padding:10px;
+  border-radius:8px;
+  border:none;
+  margin:5px;
+  font-size:16px;
+}
+
+button{
+  background:gold;
+  font-weight:bold;
+  cursor:pointer;
+}
+
+button:hover{
+  background:#ffd633;
+}
+
+.hidden{display:none;}
+
+.teams{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+  gap:15px;
+}
+
+.team{
+  background:rgba(0,0,0,0.5);
+  padding:15px;
+  border-radius:12px;
+}
+
+footer{
+  text-align:center;
+  background:rgba(0,0,0,0.4);
+  padding:10px;
+}
+</style>
+</head>
+
+<body>
+
+<header>🏏 IPL Online Auction</header>
+
+<!-- LOGIN -->
+<div class="container" id="loginPage">
+<div class="card">
+
+<h2>Team Login</h2>
+
+<input id="email" type="email" placeholder="Email"><br>
+<input id="password" type="password" placeholder="Password"><br>
+
+<select id="teamSelect">
+<option>CSK</option>
+<option>MI</option>
+<option>RCB</option>
+<option>KKR</option>
+<option>SRH</option>
+<option>RR</option>
+<option>DC</option>
+<option>LSG</option>
+<option>GT</option>
+</select><br>
+
+<button onclick="register()">Register</button>
+<button onclick="login()">Login</button>
+
+</div>
+</div>
+
+<!-- AUCTION -->
+<div class="container hidden" id="auctionPage">
+
+<div class="card">
+
+<h2 id="playerName"></h2>
+<p>Role: <span id="playerRole"></span></p>
+<p>Base: ₹ <span id="basePrice"></span> Cr</p>
+<p>Current Bid: ₹ <span id="currentBid"></span> Cr</p>
+<p>Highest: <span id="highestBidder"></span></p>
+
+<input type="number" id="bidInput" placeholder="Bid (Cr)">
+<button onclick="placeBid()">Bid</button>
+<button onclick="nextPlayer()">Next</button>
+
+</div>
+
+<h2 style="text-align:center">Teams & Squads</h2>
+<div class="teams" id="teamsBox"></div>
+
+<button onclick="logout()">Logout</button>
+
+</div>
+
+<footer>
+Created by Giridhar | IPL Auction
+</footer>
+
+<script>
+
+/////////////////////////////////
+// FIREBASE CONFIG
+/////////////////////////////////
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDGQZ5rRYea9SEnI0yO5FxeO8V9ukpI5UA",
+  authDomain: "ipl-auction-cd6d8.firebaseapp.com",
+  databaseURL: "https://ipl-auction-cd6d8-default-rtdb.firebaseio.com",
+  projectId: "ipl-auction-cd6d8",
+  storageBucket: "ipl-auction-cd6d8.appspot.com",
+  messagingSenderId: "666747903859",
+  appId: "1:666747903859:web:a011a55594d9f4bc532f06"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const auth = firebase.auth();
+const db = firebase.database();
+
+/////////////////////////////////
+// PLAYERS
+/////////////////////////////////
+
+const players = [
+ {name:"Virat Kohli",role:"Batsman",base:2},
+ {name:"MS Dhoni",role:"WK",base:1.5},
+ {name:"Rohit Sharma",role:"Batsman",base:2},
+ {name:"Bumrah",role:"Bowler",base:1.5},
+ {name:"Hardik Pandya",role:"All-Rounder",base:1.5},
+ {name:"KL Rahul",role:"Batsman",base:1.5}
+];
+
+let myTeam="";
+let index=0;
+
+/////////////////////////////////
+// AUTH
+/////////////////////////////////
+
+function register(){
+
+const em=email.value;
+const pw=password.value;
+myTeam=teamSelect.value;
+
+auth.createUserWithEmailAndPassword(em,pw)
+.then(()=>{
+  db.ref("teams/"+myTeam).set({
+    budget:90,
+    squad:[]
+  });
+})
+.catch(e=>alert(e.message));
+
+}
+
+function login(){
+
+const em=email.value;
+const pw=password.value;
+myTeam=teamSelect.value;
+
+auth.signInWithEmailAndPassword(em,pw)
+.catch(e=>alert(e.message));
+
+}
+
+function logout(){
+auth.signOut();
+}
+
+/////////////////////////////////
+// AUCTION
+/////////////////////////////////
+
+function loadPlayer(){
+
+const p=players[index];
+
+playerName.innerText=p.name;
+playerRole.innerText=p.role;
+basePrice.innerText=p.base;
+
+db.ref("auction").set({
+ bid:p.base,
+ bidder:"None"
+});
+
+}
+
+function placeBid(){
+
+const bid=Number(bidInput.value);
+
+db.ref("auction").once("value",s=>{
+
+const d=s.val();
+
+if(bid<=d.bid){
+ alert("Low bid");
+ return;
+}
+
+db.ref("teams/"+myTeam+"/budget").once("value",t=>{
+
+if(t.val()<bid){
+ alert("No money");
+ return;
+}
+
+db.ref("auction").set({
+ bid:bid,
+ bidder:myTeam
+});
+
+});
+
+});
+
+}
+
+function nextPlayer(){
+
+db.ref("auction").once("value",s=>{
+
+const d=s.val();
+
+if(d.bidder!=="None"){
+
+db.ref("teams/"+d.bidder).once("value",t=>{
+
+let team=t.val();
+
+team.budget-=d.bid;
+team.squad.push(players[index].name);
+
+db.ref("teams/"+d.bidder).set(team);
+
+});
+
+}
+
+index++;
+
+if(index<players.length){
+ loadPlayer();
+}else{
+ alert("Auction Finished!");
+}
+
+});
+
+}
+
+/////////////////////////////////
+// LIVE UPDATE
+/////////////////////////////////
+
+db.ref("auction").on("value",s=>{
+
+if(!s.val()) return;
+
+currentBid.innerText=s.val().bid;
+highestBidder.innerText=s.val().bidder;
+
+});
+
+db.ref("teams").on("value",s=>{
+
+const box=teamsBox;
+box.innerHTML="";
+
+const data=s.val();
+
+for(let t in data){
+
+let div=document.createElement("div");
+div.className="team";
+
+div.innerHTML=`
+<h3>${t}</h3>
+<p>Budget: ₹ ${data[t].budget.toFixed(2)} Cr</p>
+<p><b>Squad:</b><br>${data[t].squad.join(", ")||"None"}</p>
+`;
+
+box.appendChild(div);
+
+}
+
+});
+
+/////////////////////////////////
+// AUTH STATE
+/////////////////////////////////
+
+auth.onAuthStateChanged(u=>{
+
+if(u){
+ loginPage.classList.add("hidden");
+ auctionPage.classList.remove("hidden");
+ loadPlayer();
+}else{
+ loginPage.classList.remove("hidden");
+ auctionPage.classList.add("hidden");
+}
+
+});
+
+</script>
+
+</body>
+</html>
